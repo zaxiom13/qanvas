@@ -1,5 +1,5 @@
 // App-wide reactive state: routing, preferences, console target.
-import type { EvalResult } from "../q/interp";
+import type { EvalResult, TraceStep } from "../q/interp";
 import { Session } from "../q/index";
 import type { QValue } from "../q/index";
 import { parseHash as parse, type Route, type Tab } from "./route";
@@ -158,7 +158,7 @@ export const app = new AppState();
 export interface ConsoleTarget {
   name: string;
   evaluate(src: string): EvalResult | null;
-  trace(src: string): { steps: { s: number; e: number; value: QValue }[]; result: EvalResult } | null;
+  trace(src: string): { steps: TraceStep[]; result: EvalResult } | null;
 }
 
 const scratch = new Session();
@@ -191,7 +191,7 @@ export interface ConsoleLine {
   value?: QValue;
   src?: string;
   err?: import("../presentation/explain").Explained;
-  trace?: { s: number; e: number; value: QValue }[];
+  trace?: TraceStep[];
 }
 
 export const consoleHub = new ConsoleHub();

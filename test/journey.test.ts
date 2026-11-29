@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { computeStreak, dailyProblem, dayKey, summarizeJourney } from "../src/learning/journey";
 import { mutateCode, scan } from "../src/drawing/tweak";
+import { Session } from "../src/q/index";
 import type { Progress } from "../src/learning/progress";
 
 const LESSONS = [
@@ -75,5 +76,14 @@ describe("mutateCode", () => {
     const mutated = mutateCode(src, rng);
     expect(mutated).not.toBe(src);
     expect(scan(mutated).tweaks.length).toBe(scan(src).tweaks.length);
+  });
+});
+
+describe("explain trace operation labels", () => {
+  test("labels monadic (+), dyadic verbs, lists, and adverbs", () => {
+    const s = new Session();
+    expect(s.trace("(+) (1 2; 3 4)").steps.map((st) => st.op)).toEqual(["list", "flip"]);
+    expect(s.trace("(+/) 2*til 5").steps.map((st) => st.op)).toEqual(["til", "multiply", "add over"]);
+    expect(s.trace("1+2*3").steps.map((st) => st.op)).toEqual(["multiply", "add"]);
   });
 });
