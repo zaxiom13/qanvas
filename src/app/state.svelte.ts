@@ -2,6 +2,8 @@
 import type { EvalResult, TraceStep } from "../q/interp";
 import { Session } from "../q/index";
 import type { QValue } from "../q/index";
+import { runHeadless, type HeadlessResult } from "../runtime/headless";
+import { summarizeImageArray } from "../presentation/shape";
 import { parseHash as parse, type Route, type Tab } from "./route";
 
 export type { Route, Tab } from "./route";
@@ -159,13 +161,65 @@ export interface ConsoleTarget {
   name: string;
   evaluate(src: string): EvalResult | null;
   trace(src: string): { steps: TraceStep[]; result: EvalResult } | null;
+  /** optional compact array summary (shape, mean, variance, range) of anything drawn by evaluate() */
+  takeSummary?(): string | null;
 }
 
-const scratch = new Session();
+let scratchHost: { h: HeadlessResult; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
+let scratchFallback: Session | null = null;
+let lastScratchSummary: string | null = null;
+
+function getScratch(): { session: Session; h?: HeadlessResult; canvas?: HTMLCanvasElement; ctx?: CanvasRenderingContext2D } {
+  if (typeof document !== "undefined") {
+    if (!scratchHost) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 300;
+      canvas.height = 300;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        const h = runHeadless("", {
+          ctx,
+          scale: 0.5,
+          onOut: (text) => consoleHub.push({ kind: "out", text }),
+        });
+        scratchHost = { h, canvas, ctx };
+      }
+    }
+    if (scratchHost) return { session: scratchHost.h.session, ...scratchHost };
+  }
+  scratchFallback ??= new Session();
+  return { session: scratchFallback };
+}
+
 export const scratchTarget: ConsoleTarget = {
   name: "scratch",
-  evaluate: (src) => scratch.evaluate(src),
-  trace: (src) => scratch.trace(src),
+  evaluate(src) {
+    lastScratchSummary = null;
+    const sc = getScratch();
+    const before = sc.h ? JSON.stringify(sc.h.api.drawn) : "";
+    const res = sc.session.withBudget(1500, () => sc.session.evaluate(src));
+    if (sc.h && sc.canvas && sc.ctx && !res.error && JSON.stringify(sc.h.api.drawn) !== before) {
+      const img = sc.ctx.getImageData(0, 0, sc.canvas.width, sc.canvas.height);
+      lastScratchSummary = summarizeImageArray(img.data, sc.canvas.width, sc.canvas.height, sc.h.api.drawn);
+      // Reset the offscreen canvas so the next drawing command starts clean
+      sc.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      sc.ctx.fillStyle = "#15141d";
+      sc.ctx.fillRect(0, 0, 300, 300);
+      sc.ctx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+      sc.h.api.reset();
+      sc.h.api.style.ink = { kind: "one", css: "#f6f1e7" };
+    }
+    return res;
+  },
+  trace(src) {
+    const sc = getScratch();
+    return sc.session.withBudget(1500, () => sc.session.trace(src));
+  },
+  takeSummary() {
+    const s = lastScratchSummary;
+    lastScratchSummary = null;
+    return s;
+  },
 };
 
 class ConsoleHub {

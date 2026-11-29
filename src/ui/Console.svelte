@@ -42,8 +42,13 @@
       consoleHub.push({ kind: "info", text: "Run a sketch first — this console talks to it." });
     } else if (r.error) {
       consoleHub.push({ kind: "err", text: r.errorText ?? "'" + r.error.qname, src, err: explainError(r.error, src) });
-    } else if (!r.silent && r.value !== undefined) {
-      consoleHub.push({ kind: "value", text: r.text, value: r.value, src });
+    } else {
+      const summary = t.takeSummary?.() ?? undefined;
+      if (!r.silent && r.value !== undefined) {
+        consoleHub.push({ kind: "value", text: summary ? `${r.text}\n${summary}` : r.text, value: r.value, src });
+      } else if (summary) {
+        consoleHub.push({ kind: "value", text: summary, src });
+      }
     }
     input = "";
     view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "" } });
@@ -106,7 +111,7 @@
         <div class="line in"><span class="prompt">q)</span><code>{@html hl(l.text)}</code></div>
       {:else if l.kind === "value"}
         <div class="line value">
-          <pre class="out">{l.text}</pre>
+          {#if l.text}<pre class="out">{l.text}</pre>{/if}
           <div class="tools">
             {#if l.value && hasVisual(l.value)}
               <button class="tool" class:on={expanded[l.id]} onclick={() => (expanded = { ...expanded, [l.id]: !expanded[l.id] })}>
