@@ -10,7 +10,12 @@ export interface Toy {
 }
 
 const DECK: [id: string, nudge: string, lesson?: string][] = [
+  ["underground", "Tap the canvas for an express surge, or tap `metro for new line colours.", "animation"],
   ["flower", "Tap an 8 and press + to grow more petals.", "hello"],
+  ["synthwave", "Tap the sky for a bass-drop pulse, or tap 14 for denser grid bars.", "animation"],
+  ["pendulum", "Tap 18 for more pendulums, or 0.14 to change how fast they braid.", "arrays"],
+  ["aurora", "Drag across the sky to bend the solar wind, or tap 5 for more ribbons.", "noise"],
+  ["gravity", "Hold the canvas to bend the galaxy toward your thumb.", "forces"],
   ["tunnel", "Tap 30 for more rings, or 18 for more glow.", "animation"],
   ["ripples", "Tap 15 and push it up for a finer grid.", "grids"],
   ["fireflies", "Tap 60 for a bigger swarm. Hold the canvas to call them.", "swarms"],

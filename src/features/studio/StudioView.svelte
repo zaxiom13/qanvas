@@ -6,7 +6,7 @@
   import { newId, type Sketch } from "../../sketches/model";
   import { decodeShare, findSharedCopy, shareKey, shareOpenedNote, shareUrl, shareWarning } from "../../sketches/share";
   import { recoverPending } from "../../sketches/recovery";
-  import { getSketch, listSketches, readPending } from "../../adapters/browser/persistence";
+  import { getSketch, listSketches, readPending, recordSketchCreated } from "../../adapters/browser/persistence";
   import { createSketchWorkflow } from "../../app/bootstrap";
   import { thumbnail } from "../../adapters/browser/thumbnails";
   import type { Explained } from "../../presentation/explain";
@@ -20,7 +20,7 @@
   import SymbolBar from "../../ui/SymbolBar.svelte";
   import TweakCode from "../../ui/TweakCode.svelte";
   import type { EditorView } from "@codemirror/view";
-  import { Check, FolderOpen, Hand, Keyboard, Play, Plus, Share, Sparkles, Terminal, Wand } from "../../ui/icons";
+  import { Camera, Check, FolderOpen, Hand, Keyboard, Maximize, Pause, Play, Plus, Share, Sparkles, Terminal, Wand } from "../../ui/icons";
 
   interface Props {
     active: boolean;
@@ -119,6 +119,7 @@
     sharedThumb = "";
     workflow.open(s);
     edError = null;
+    app.rememberActivity("sketch", s.name, "Studio", `#/sketch/${s.id}`);
     if (runNow) queueMicrotask(run);
   }
 
@@ -143,6 +144,7 @@
     open(s);
     app.go(`sketch/${s.id}`);
     persist();
+    void recordSketchCreated().then(() => app.bumpJourney());
   }
 
   let sharedNote = $state("");
@@ -305,6 +307,15 @@
     {@render editorHeader(false)}
     <div class="mcanvas">
       <Stage bind:this={stage} name={sketch.name} {onError} onState={(s) => (runState = s)} onRunRequest={run} compact hideToolbar />
+      <div class="mcanvas-tools">
+        {#if runState === "running" || runState === "paused"}
+          <button class="mtool" onclick={() => (runState === "running" ? stage?.pause() : stage?.resume())} aria-label={runState === "running" ? "Pause" : "Resume"}>
+            {#if runState === "running"}<Pause size={16} />{:else}<Play size={16} />{/if}
+          </button>
+        {/if}
+        <button class="mtool" onclick={() => { stage?.savePng(); flash("Saved PNG"); }} aria-label="Save as PNG"><Camera size={16} /></button>
+        <button class="mtool" onclick={() => stage?.toggleFullscreen()} aria-label="Full view"><Maximize size={16} /></button>
+      </div>
     </div>
     <div class="mbar">
       <div class="seg" role="tablist" aria-label="How to change the code">
@@ -521,9 +532,34 @@
   }
   /* ---------- phone: canvas on top, code below ---------- */
   .mcanvas {
+    position: relative;
     flex: none;
-    height: min(calc(100vw + 30px), 44dvh);
+    height: min(calc(100vw + 30px), 42dvh);
     border-bottom: 1px solid var(--line);
+  }
+  .mcanvas-tools {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    gap: 6px;
+    z-index: 5;
+  }
+  .mtool {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    border: 1px solid #ffffff22;
+    background: #14161dcc;
+    backdrop-filter: blur(8px);
+    color: #f4f2ea;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .mtool:active {
+    transform: scale(0.92);
   }
   .mbar {
     flex: none;
@@ -549,13 +585,13 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    height: 36px;
+    height: 42px;
     border: none;
     border-radius: 10px;
     background: transparent;
     color: var(--text-2);
     font-weight: 600;
-    font-size: 14.5px;
+    font-size: 15px;
     touch-action: manipulation;
   }
   .seg button.on {

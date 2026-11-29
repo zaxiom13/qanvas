@@ -83,6 +83,12 @@
   }
 
   const changed = $derived(code !== toy.example.code);
+  const resumeItem = $derived(app.lastActivity && app.lastActivity.tab !== "play" ? app.lastActivity : null);
+  function resume() {
+    if (!resumeItem) return;
+    buzz(10);
+    location.hash = resumeItem.hash;
+  }
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest?.("input, textarea, .cm-editor, canvas")) return;
@@ -120,6 +126,17 @@
         <p class="label">q · live · in your browser</p>
         <h1>Draw with <span class="q">q</span>.<br />Tap the numbers.</h1>
       </div>
+    {/if}
+
+    {#if resumeItem}
+      <button class="resume" onclick={resume}>
+        <span class="r-dot" aria-hidden="true"></span>
+        <span class="r-text">
+          <span class="label">Pick up where you left off</span>
+          <b>{resumeItem.label}{#if resumeItem.detail}<small> · {resumeItem.detail}</small>{/if}</b>
+        </span>
+        <ArrowRight size={18} />
+      </button>
     {/if}
 
     <div class="deck">
@@ -217,7 +234,52 @@
   .deck {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+  }
+  .resume {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 14px;
+    border-radius: 16px;
+    border: 1px solid color-mix(in srgb, var(--go) 42%, var(--line));
+    background: linear-gradient(90deg, color-mix(in srgb, var(--go) 10%, var(--surface)), var(--surface));
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+    box-shadow: 0 2px 0 var(--key-edge);
+    transition: transform 80ms var(--ease), border-color var(--dur);
+  }
+  .resume:active {
+    transform: translateY(2px);
+    box-shadow: none;
+  }
+  .r-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--go);
+    box-shadow: 0 0 0 4px var(--good-soft);
+    flex: none;
+  }
+  .r-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+  }
+  .r-text b {
+    font-size: 14.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .r-text small {
+    font-weight: 500;
+    color: var(--text-2);
   }
   .title {
     flex: 1;

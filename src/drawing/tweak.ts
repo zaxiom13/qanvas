@@ -142,3 +142,39 @@ export function formatNum(t: Extract<Tweak, { kind: "num" }>, value: number): st
 export function applyTweak(src: string, t: Tweak, replacement: string): string {
   return src.slice(0, t.from) + replacement + src.slice(t.to);
 }
+
+/** Playfully mutate a few numbers/colours/palettes in `src` for instant creative exploration. */
+export function mutateCode(src: string, rand = Math.random): string {
+  const { tweaks } = scan(src);
+  if (!tweaks.length) return src;
+  // Pick up to 4 tweaks (or all if fewer) so the sketch transforms noticeably without breaking structure.
+  const indices = tweaks.map((_, i) => i);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+  const chosen = new Set(indices.slice(0, Math.min(4, Math.max(1, Math.ceil(tweaks.length * 0.45)))));
+  // Apply from end to start so character offsets stay valid.
+  let out = src;
+  for (let i = tweaks.length - 1; i >= 0; i--) {
+    if (!chosen.has(i)) continue;
+    const t = tweaks[i];
+    if (t.kind === "color") {
+      const next = COLOR_NAMES[Math.floor(rand() * COLOR_NAMES.length)];
+      out = applyTweak(out, t, "`" + next);
+    } else if (t.kind === "palette") {
+      const next = PALETTE_NAMES[Math.floor(rand() * PALETTE_NAMES.length)];
+      out = applyTweak(out, t, "`" + next);
+    } else {
+      // Skip 0 or 1 constants that are often array indices / identity factors unless there's nothing else
+      if ((t.value === 0 || t.value === 1) && tweaks.length > 2) continue;
+      const s = stepFor(t);
+      const delta = (rand() < 0.5 ? -1 : 1) * (1 + Math.floor(rand() * 4)) * s;
+      const raw = t.value + delta;
+      // Keep positive numbers positive so counts/radii don't collapse to 0
+      const safe = t.value > 0 && raw <= 0 ? Math.max(s, t.value + Math.abs(delta)) : raw;
+      out = applyTweak(out, t, formatNum(t, safe));
+    }
+  }
+  return out;
+}

@@ -14,12 +14,18 @@ export interface CheckOutcome {
   session?: import("../q/index").Session;
   runError?: Explained;
   results: CheckResult[];
+  /** lines printed by show, 0N!, -1, or log during the run */
+  output?: string[];
 }
 
 /** Run code off-screen, then evaluate each check (a q boolean expression) in its session. */
 export function checkCode(code: string, checks: { expr: string; msg: string }[], ctx: CanvasRenderingContext2D): CheckOutcome {
-  const r = runHeadless(code, { ctx, frames: 30, budgetMs: 4000, record: true, mouse: [380, 260] });
-  if (r.error) return { ok: false, runError: explainError(r.error, code), results: [] };
+  const output: string[] = [];
+  const onOut = (t: string) => {
+    if (output.length < 80) output.push(t);
+  };
+  const r = runHeadless(code, { ctx, frames: 30, budgetMs: 4000, record: true, mouse: [380, 260], onOut });
+  if (r.error) return { ok: false, runError: explainError(r.error, code), results: [], output };
   const s = r.session;
   const kinds = Object.keys(r.api.drawn);
   const ns = s.nsMap(".qv");
@@ -35,7 +41,7 @@ export function checkCode(code: string, checks: { expr: string; msg: string }[],
     const pass = v instanceof QAtom && typeof v.v === "number" && v.v !== 0 && v.v === v.v;
     return { ...c, pass };
   });
-  return { ok: results.every((x) => x.pass), results, session: s };
+  return { ok: results.every((x) => x.pass), results, session: s, output };
 }
 
 export function offscreenCtx(): CanvasRenderingContext2D {

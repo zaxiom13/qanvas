@@ -39,6 +39,114 @@ export interface EvalResult {
 const MAX_DEPTH = 2000;
 const TRACEABLE = new Set(["mono", "dyad", "app", "sql", "cond", "list", "table", "lsect", "assign"]);
 
+export interface TraceStep {
+  s: number;
+  e: number;
+  value: QValue;
+  op?: string;
+}
+
+const MONO_OP: Record<string, string> = {
+  "+": "flip",
+  "-": "neg",
+  "*": "first",
+  "%": "reciprocal",
+  "&": "where",
+  "|": "reverse",
+  "!": "til / key",
+  "#": "count",
+  "_": "floor",
+  ",": "enlist",
+  "^": "null?",
+  "?": "distinct",
+  "@": "type",
+  ".": "value",
+  "$": "string",
+  "~": "not",
+  "<": "iasc",
+  ">": "idesc",
+  "=": "group",
+};
+
+const DYAD_OP: Record<string, string> = {
+  "+": "add",
+  "-": "subtract",
+  "*": "multiply",
+  "%": "divide",
+  "&": "min / and",
+  "|": "max / or",
+  "!": "dict",
+  "#": "take",
+  "_": "drop",
+  ",": "join",
+  "^": "fill",
+  "?": "find / deal",
+  "@": "index / apply",
+  ".": "index deep",
+  "$": "cast",
+  "~": "match",
+  "<": "less than",
+  ">": "greater than",
+  "=": "equal",
+  "<>": "not equal",
+  "<=": "at most",
+  ">=": "at least",
+};
+
+const ADV_OP: Record<string, string> = {
+  "'": "each",
+  "/": "over",
+  "\\": "scan",
+  "/:": "each right",
+  "\\:": "each left",
+  "':": "each prior",
+};
+
+function describeCallee(f: Node, arity: number): string | undefined {
+  if (f.k === "verb") return arity === 1 ? (MONO_OP[f.op] ?? f.op) : (DYAD_OP[f.op] ?? f.op);
+  if (f.k === "name") return f.n;
+  if (f.k === "adv") {
+    const adv = ADV_OP[f.a] ?? f.a;
+    // Adverbs like +/ reduce with the dyadic verb even when called with 1 arg
+    const base = f.f.k === "verb" ? (f.a === "'" && arity === 1 ? (MONO_OP[f.f.op] ?? f.f.op) : (DYAD_OP[f.f.op] ?? f.f.op)) : describeCallee(f.f, arity);
+    return base ? `${base} ${adv}` : adv;
+  }
+  if (f.k === "lsect") {
+    const base = describeCallee(f.f, 2);
+    return base ? `partial ${base}` : "projection";
+  }
+  return undefined;
+}
+
+function describeStep(n: Node): string | undefined {
+  switch (n.k) {
+    case "mono":
+      return describeCallee(n.f, 1) ?? "apply";
+    case "dyad":
+      return describeCallee(n.f, 2) ?? "apply";
+    case "app": {
+      const arity = n.args.filter(Boolean).length;
+      return describeCallee(n.f, arity) ?? "call";
+    }
+    case "lsect": {
+      const base = describeCallee(n.f, 2);
+      return base ? `partial ${base}` : "projection";
+    }
+    case "list":
+      return "list";
+    case "table":
+      return "table";
+    case "cond":
+      return "cond ($)";
+    case "sql":
+      return n.kind;
+    case "assign":
+      return n.op ? `${DYAD_OP[n.op] ?? n.op}-assign ${n.name}` : `assign ${n.name}`;
+    default:
+      return undefined;
+  }
+}
+
 /** Mulberry32 PRNG — deterministic for \S seeds. */
 function prng(seed: number) {
   let a = seed >>> 0;
@@ -359,9 +467,9 @@ export class Session {
   }
 
   /** Evaluate src, recording each intermediate result (in q's right-to-left order). */
-  trace(src: string): { steps: { s: number; e: number; value: QValue }[]; result: EvalResult } {
-    const steps: { s: number; e: number; value: QValue }[] = [];
-    this.tracer = (n, v) => steps.push({ s: n.s, e: n.e, value: v });
+  trace(src: string): { steps: TraceStep[]; result: EvalResult } {
+    const steps: TraceStep[] = [];
+    this.tracer = (n, v) => steps.push({ s: n.s, e: n.e, value: v, op: describeStep(n) });
     try {
       return { steps, result: this.evaluate(src) };
     } finally {

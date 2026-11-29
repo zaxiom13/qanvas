@@ -23,7 +23,7 @@
   --stage: #15141d;
   --topbar-h: 0px;
   --rail-w: 84px;
-  --dock-h: 68px;
+  --dock-h: 72px;
   --key-depth: 3px;
 
   /* Night (default when the system is dark) */
@@ -356,22 +356,28 @@ pre {
   --key-depth: 4px;
 }
 
-/* fingers are bigger than cursors */
-@media (pointer: coarse) {
+/* fingers are bigger than cursors — Tube-resistant touch targets */
+@media (pointer: coarse), (max-width: 760px) {
   .btn {
-    height: 44px;
+    height: 46px;
+    padding: 0 16px;
   }
   .btn.icon {
-    width: 44px;
+    width: 46px;
+    padding: 0;
   }
   .btn.sm {
-    height: 40px;
+    height: 44px;
+    padding: 0 12px;
+    font-size: 14px;
   }
   .btn.sm.icon {
-    width: 40px;
+    width: 44px;
+    padding: 0;
   }
   .btn.big {
-    height: 56px;
+    height: 58px;
+    font-size: 16.5px;
   }
 }
 

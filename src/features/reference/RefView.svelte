@@ -307,6 +307,32 @@
     margin: 0 auto;
     padding: 30px 28px 60px;
   }
+  .mobile .search {
+    height: 48px;
+    margin: 12px 14px 10px;
+  }
+  .mobile .kinds {
+    gap: 6px;
+    padding: 0 14px 10px;
+  }
+  .mobile .kinds button {
+    min-height: 38px;
+    padding: 6px 14px;
+    font-size: 13.5px;
+    touch-action: manipulation;
+  }
+  .mobile .entry {
+    min-height: 54px;
+    padding: 10px 12px;
+    gap: 2px;
+    touch-action: manipulation;
+  }
+  .mobile .nm {
+    font-size: 15px;
+  }
+  .mobile .sm {
+    font-size: 13.5px;
+  }
   .mobile .inner {
     padding: 14px 16px 40px;
   }

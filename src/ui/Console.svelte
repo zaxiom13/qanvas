@@ -126,6 +126,7 @@
               {#each l.trace as st, i (i)}
                 <div class="step">
                   <span class="n">{i + 1}</span>
+                  {#if st.op}<span class="op">{st.op}</span>{/if}
                   <code class="expr">{l.src.slice(0, st.s)}<mark>{l.src.slice(st.s, st.e)}</mark>{l.src.slice(st.e)}</code>
                   <span class="arrow">→</span>
                   <code class="res">{inline(st.value, 7).slice(0, 80)}</code>
@@ -321,6 +322,16 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+  .op {
+    font-family: var(--font-code);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--syn-keyword);
   }
   .expr {
     color: var(--text-3);

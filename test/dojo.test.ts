@@ -20,4 +20,14 @@ describe("dojo", () => {
       expect(checkCode(p.starter, p.checks, mockCtx().ctx).ok).toBe(false);
     });
   }
+
+  test("captures show, 0N!, and -1 output in drawing puzzles", () => {
+    const out = checkCode(
+      "r:270-45*til 6\nshow r\n0N!count r\n-1 \"hello\";\ncircle[center;r]",
+      [{ expr: "6=drawn`circle", msg: "Draw 6 circles" }],
+      mockCtx().ctx,
+    );
+    expect(out.ok).toBe(true);
+    expect(out.output).toEqual(["270 225 180 135 90 45", "6", "hello"]);
+  });
 });

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { EvalResult } from "../../q/interp";
+  import type { EvalResult, TraceStep } from "../../q/interp";
   import { app } from "../../app/state.svelte";
   import { explainError, type Explained } from "../../presentation/explain";
   import { inline } from "../../q/format";
@@ -16,7 +16,7 @@
     code: string;
     sketch: boolean;
     evaluate: (src: string) => EvalResult | null;
-    trace: (src: string) => { steps: { s: number; e: number; value: QValue }[] } | null;
+    trace: (src: string) => { steps: TraceStep[] } | null;
     runSketch: (src: string) => Promise<Explained | null>;
     /** phone: start in tweak mode (tap values) rather than the keyboard editor */
     touch?: boolean;
@@ -34,7 +34,7 @@
   let result = $state<{ text: string; value?: QValue } | null>(null);
   let err = $state<Explained | null>(null);
   let showVisual = $state(true);
-  let steps = $state<{ s: number; e: number; value: QValue }[] | null>(null);
+  let steps = $state<TraceStep[] | null>(null);
   let ran = $state(false);
   let edError = $state<{ from: number; to: number; message: string } | null>(null);
 
@@ -116,6 +116,7 @@
             {#each steps as st, i (i)}
               <div class="step">
                 <span class="n">{i + 1}</span>
+                {#if st.op}<span class="op">{st.op}</span>{/if}
                 <code class="expr">{code.trim().slice(0, st.s)}<mark>{code.trim().slice(st.s, st.e)}</mark>{code.trim().slice(st.e)}</code>
                 <span class="arr">→</span>
                 <code class="res">{inline(st.value, 7).slice(0, 60)}</code>
@@ -235,6 +236,16 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+  .op {
+    font-family: var(--font-code);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--syn-keyword);
   }
   .expr {
     color: var(--text-3);
