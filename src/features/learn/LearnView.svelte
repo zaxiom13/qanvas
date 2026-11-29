@@ -2,14 +2,17 @@
   import { onMount, tick } from "svelte";
   import { app } from "../../app/state.svelte";
   import { CHAPTERS, LESSONS, LESSON_BY_ID, type Lesson } from "../../content/lessons";
+  import { PROBLEMS } from "../../content/dojo";
   import { getProgress, markDone } from "../../adapters/browser/persistence";
+  import type { Progress } from "../../learning/progress";
+  import { dailyProblem, summarizeJourney } from "../../learning/journey";
   import type { Explained } from "../../presentation/explain";
   import LessonCell from "./LessonCell.svelte";
   import ChallengeCell from "./ChallengeCell.svelte";
   import Stage from "../../ui/Stage.svelte";
   import { runHeadless } from "../../runtime/headless";
   import { buzz } from "../../ui/haptics";
-  import { ArrowLeft, ArrowRight, Check, ChevronDown, Palette, Route, Sparkles, X } from "../../ui/icons";
+  import { ArrowLeft, ArrowRight, Check, ChevronDown, Flame, Palette, Route, Sparkles, Target, Trophy, X, Zap } from "../../ui/icons";
 
   let { mobile }: { mobile: boolean } = $props();
 
@@ -17,7 +20,12 @@
   const LINE_COLOURS = ["#ff5a1f", "#ffce00", "#00b25d", "#0098d8", "#c4127a", "#f49ac1", "#9aa0a6", "#4f6bff", "#c07a14", "#00b3a1"];
   const lineOf = (chapter: string) => LINE_COLOURS[Math.max(0, CHAPTERS.findIndex((c) => c.title === chapter)) % LINE_COLOURS.length];
 
-  let done = $state<Record<string, number>>({});
+  let progress = $state<Progress>({ done: {}, code: {} });
+  const done = $derived(progress.done);
+  const journey = $derived(summarizeJourney(progress, LESSONS, CHAPTERS, PROBLEMS));
+  const daily = $derived(dailyProblem(PROBLEMS));
+  let passportOpen = $state(false);
+  let celebration = $state<string>("");
   let stage = $state<Stage>();
   let article = $state<HTMLElement>();
   let canvasOpen = $state(false); // phone: the canvas strip at the top
@@ -60,6 +68,7 @@
     if (!lesson) return;
     step = Math.max(0, Math.min(steps.length - 1, n));
     try { localStorage.setItem(stepKey(lesson.id), String(step)); } catch { /* storage unavailable */ }
+    app.rememberActivity("learn", lesson.title, `Stop ${lesson.n} · ${step + 1}/${steps.length}`, `#/learn/${lesson.id}`);
     void tick().then(() => article?.scrollTo({ top: 0 }));
   }
   function nextStep() {
@@ -69,8 +78,15 @@
     else app.go("sketch");
   }
 
-  onMount(async () => {
-    done = { ...(await getProgress()).done };
+  async function refreshProgress() {
+    const p = await getProgress();
+    progress = { done: { ...p.done }, code: { ...p.code }, meta: p.meta ? { ...p.meta } : undefined };
+  }
+
+  onMount(refreshProgress);
+  $effect(() => {
+    void app.journeyTick;
+    void refreshProgress();
   });
 
   // new lesson: reset canvas, scroll to top, resume where this lesson was left
@@ -79,9 +95,11 @@
     if (!l) return;
     hasDrawn = false;
     canvasOpen = false;
+    celebration = "";
     let saved = 0;
     try { saved = Number(localStorage.getItem(stepKey(l.id)) ?? 0) || 0; } catch { /* storage unavailable */ }
-    step = saved;
+    step = Math.min(saved, Math.max(0, steps.length - 1));
+    app.rememberActivity("learn", l.title, `Stop ${l.n}`, `#/learn/${l.id}`);
     tick().then(() => {
       article?.scrollTo({ top: 0 });
       stage?.run("background 21 20 29");
@@ -106,10 +124,18 @@
   const evaluateAt = (i: number) => (src: string) => sessionFor(i).evaluate(src);
   const traceAt = (i: number) => (src: string) => sessionFor(i).trace(src);
 
-  async function solved() {
+  async function solved(info?: { first: boolean; clean: boolean; xp: number }) {
     if (!lesson) return;
-    await markDone(lesson.id);
-    done = { ...done, [lesson.id]: Date.now() };
+    const prevRank = journey.rank.level;
+    await markDone(lesson.id, { clean: info?.clean });
+    app.bumpJourney();
+    await refreshProgress();
+    const after = summarizeJourney(progress, LESSONS, CHAPTERS, PROBLEMS);
+    if (after.rank.level > prevRank) {
+      celebration = `Rank up! ${after.rank.zone} · ${after.rank.title}`;
+    } else if (info?.xp) {
+      celebration = `+${info.xp} XP${after.streak > 1 ? ` · ${after.streak}-day streak` : ""}`;
+    }
     buzz(30);
   }
 
@@ -128,12 +154,77 @@
 {#if !lesson}
   <div class="map scroll">
     <header class="head">
+      <div class="journey-card" style:--rank={journey.rank.color}>
+        <div class="j-top">
+          <div class="j-rank">
+            <span class="zone">{journey.rank.zone}</span>
+            <strong>{journey.rank.title}</strong>
+          </div>
+          <div class="j-pills">
+            <span class="jpill" class:lit={journey.streak > 0} title="Daily practice streak">
+              <Flame size={15} /> {journey.streak}d
+            </span>
+            <span class="jpill xp" title="Total journey XP">
+              <Zap size={14} /> {journey.xp} XP
+            </span>
+            <button class="jpill stamp-btn" class:open={passportOpen} onclick={() => (passportOpen = !passportOpen)} aria-expanded={passportOpen}>
+              <Trophy size={14} /> {journey.unlockedCount}/{journey.badges.length}
+            </button>
+          </div>
+        </div>
+        <div class="xp-track" aria-label="Rank progress">
+          <span style:width="{Math.round(journey.rankProgress * 100)}%"></span>
+        </div>
+        <div class="j-foot">
+          <span>{doneCount} of {LESSONS.length} stops · {journey.chaptersCleared} of {CHAPTERS.length} lines cleared</span>
+          {#if journey.nextRank}
+            <span>{journey.xpToNext} XP to {journey.nextRank.title}</span>
+          {:else}
+            <span>Max rank reached</span>
+          {/if}
+        </div>
+        {#if passportOpen}
+          <div class="passport" aria-label="Journey stamps">
+            {#each journey.badges as b (b.id)}
+              <div class="stamp" class:unlocked={b.unlocked} style:--sc={b.color}>
+                <span class="s-dot">{#if b.unlocked}<Check size={13} strokeWidth={3.2} />{/if}</span>
+                <div>
+                  <b>{b.title}</b>
+                  <small>{b.desc}</small>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
       <p class="label">the q line · {doneCount} of {LESSONS.length} stops</p>
       <h1>Learn q,<br />one stop at a time.</h1>
       <p class="lede">Thirty short lessons, from your first circle to a ray tracer. Each one ends with something to draw. Pick up wherever you left off, even offline.</p>
-      <button class="btn go big" onclick={() => app.go(`learn/${nextUp.id}`)}>
-        <Route size={19} /> {doneCount ? "Next stop" : "Start"}: {nextUp.title} <ArrowRight size={18} />
-      </button>
+
+      <div class="hero-actions">
+        <button class="btn go big hero-cta" onclick={() => app.go(`learn/${nextUp.id}`)}>
+          <span class="cta-main">
+            <Route size={20} />
+            <span>
+              <small class="cta-kicker">{doneCount ? "Continue journey" : "Start the line"}</small>
+              <b>Stop {nextUp.n}: {nextUp.title}</b>
+            </span>
+          </span>
+          <ArrowRight size={20} />
+        </button>
+
+        {#if daily}
+          <button class="daily-card" class:done={journey.dailySolved} onclick={() => app.go(`dojo/${daily.id}`)}>
+            <span class="d-ico"><Target size={18} /></span>
+            <span class="d-body">
+              <span class="label">{journey.dailySolved ? "Today's commute · done" : "Today's commute · +75 XP"}</span>
+              <b>{daily.title}</b>
+            </span>
+            {#if journey.dailySolved}<Check size={18} />{:else}<ArrowRight size={18} />{/if}
+          </button>
+        {/if}
+      </div>
     </header>
 
     <div class="lines">
@@ -214,10 +305,17 @@
             {:else if b.kind === "cell"}
               <LessonCell code={b.code} sketch={b.sketch} evaluate={evaluateAt(i)} trace={traceAt(i)} {runSketch} touch={mobile} />
             {:else}
-              <ChallengeCell id={b.id} goal={b.goal} starter={b.starter} checks={b.checks} hints={b.hints} solution={b.solution} {runSketch} onSolved={solved} touch={mobile} />
+              <ChallengeCell id={b.id} goal={b.goal} starter={b.starter} checks={b.checks} hints={b.hints} solution={b.solution} {runSketch} onSolved={solved} touch={mobile} xpBase={100} />
             {/if}
           </div>
         {/each}
+        {#if celebration}
+          <div class="celebrate" role="status">
+            <Trophy size={18} />
+            <span>{celebration}</span>
+            {#if next}<button class="btn sm go" onclick={() => app.go(`learn/${next.id}`)}>Next stop <ArrowRight size={14} /></button>{/if}
+          </div>
+        {/if}
         {#if !mobile}
           <footer class="pager">
             {#if prev}
@@ -256,6 +354,248 @@
   .head {
     max-width: 1180px;
     margin: 0 auto 34px;
+  }
+  .journey-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 14px 16px;
+    margin-bottom: 22px;
+    box-shadow: var(--shadow);
+  }
+  .j-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .j-rank {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .zone {
+    font-family: var(--font-code);
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--rank);
+    color: #0b0c11;
+  }
+  .j-rank strong {
+    font-size: 17px;
+    letter-spacing: -0.02em;
+  }
+  .j-pills {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .jpill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 999px;
+    font-family: var(--font-code);
+    font-size: 12.5px;
+    font-weight: 700;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--text-2);
+  }
+  .jpill.lit {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    background: var(--accent-soft);
+  }
+  .jpill.xp {
+    color: var(--go);
+    border-color: color-mix(in srgb, var(--go) 40%, var(--line));
+    background: var(--good-soft);
+  }
+  .stamp-btn {
+    cursor: pointer;
+    touch-action: manipulation;
+    color: var(--text);
+  }
+  .stamp-btn.open {
+    background: var(--text);
+    color: var(--bg);
+    border-color: var(--text);
+  }
+  .xp-track {
+    height: 7px;
+    border-radius: 999px;
+    background: var(--surface-3);
+    overflow: hidden;
+  }
+  .xp-track span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--rank), var(--go));
+    transition: width 360ms var(--ease);
+  }
+  .j-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--text-3);
+    font-family: var(--font-code);
+  }
+  .passport {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--line);
+  }
+  .stamp {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    opacity: 0.48;
+  }
+  .stamp.unlocked {
+    opacity: 1;
+    border-color: color-mix(in srgb, var(--sc) 45%, var(--line));
+    background: color-mix(in srgb, var(--sc) 10%, var(--surface));
+  }
+  .s-dot {
+    width: 26px;
+    height: 26px;
+    flex: none;
+    border-radius: 50%;
+    border: 4px solid var(--sc);
+    display: grid;
+    place-items: center;
+    background: var(--surface);
+    color: #0b0c11;
+  }
+  .stamp.unlocked .s-dot {
+    background: var(--sc);
+  }
+  .stamp b {
+    display: block;
+    font-size: 13px;
+    line-height: 1.2;
+  }
+  .stamp small {
+    display: block;
+    font-size: 11.5px;
+    color: var(--text-2);
+    line-height: 1.3;
+  }
+  .hero-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+  .hero-cta {
+    height: auto !important;
+    min-height: 60px;
+    padding: 10px 18px !important;
+    gap: 14px;
+    justify-content: space-between;
+  }
+  .cta-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+  }
+  .cta-kicker {
+    display: block;
+    font-family: var(--font-code);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    opacity: 0.7;
+  }
+  .cta-main b {
+    display: block;
+    font-size: 16px;
+    line-height: 1.2;
+  }
+  .daily-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 60px;
+    padding: 10px 16px;
+    border-radius: 16px;
+    border: 1.5px solid color-mix(in srgb, var(--pink) 45%, var(--line));
+    background: linear-gradient(135deg, color-mix(in srgb, var(--pink) 10%, var(--surface)), var(--surface));
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+    box-shadow: 0 3px 0 var(--key-edge);
+    transition: transform 80ms var(--ease);
+  }
+  .daily-card:active {
+    transform: translateY(3px);
+    box-shadow: none;
+  }
+  .daily-card.done {
+    border-color: color-mix(in srgb, var(--good) 45%, var(--line));
+    background: linear-gradient(135deg, color-mix(in srgb, var(--good) 10%, var(--surface)), var(--surface));
+  }
+  .d-ico {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--pink) 18%, transparent);
+    color: var(--pink);
+    flex: none;
+  }
+  .daily-card.done .d-ico {
+    background: var(--good-soft);
+    color: var(--good);
+  }
+  .d-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .d-body b {
+    font-size: 15px;
+  }
+  .celebrate {
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--go) 16%, var(--surface)), var(--surface));
+    border: 1.5px solid color-mix(in srgb, var(--go) 50%, var(--line));
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 650;
+    color: var(--text);
+  }
+  .celebrate span {
+    flex: 1;
   }
   .head h1 {
     font-size: clamp(38px, 5.4vw, 68px);
@@ -647,22 +987,31 @@
   .progress {
     flex: none;
     display: flex;
-    gap: 4px;
-    padding: 4px 12px 8px;
+    gap: 5px;
+    padding: 0 12px 2px;
   }
   .progress button {
     flex: 1;
-    height: 8px;
-    padding: 0;
+    height: 28px;
+    padding: 10px 0;
     border: none;
+    background: transparent;
+    cursor: pointer;
+    touch-action: manipulation;
+    position: relative;
+  }
+  .progress button::after {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 8px;
     border-radius: 4px;
     background: var(--surface-3);
-    touch-action: manipulation;
   }
-  .progress button.past {
+  .progress button.past::after {
     background: color-mix(in srgb, var(--track) 55%, var(--surface-3));
   }
-  .progress button.now {
+  .progress button.now::after {
     background: var(--track);
   }
   .mobile .stage {
@@ -724,7 +1073,7 @@
   }
   @media (max-width: 760px) {
     .map {
-      padding: 20px 14px 40px;
+      padding: 16px 14px 44px;
     }
     .head h1 {
       font-size: 36px;
@@ -732,9 +1081,23 @@
     .lede {
       font-size: 16px;
     }
-    .head .btn {
+    .hero-actions {
+      flex-direction: column;
+    }
+    .hero-cta,
+    .daily-card {
       width: 100%;
-      justify-content: space-between;
+    }
+    .stop {
+      padding: 14px 8px;
+      min-height: 60px;
+    }
+    .station {
+      width: 30px;
+      height: 30px;
+    }
+    .line ol::before {
+      left: 19px;
     }
   }
 </style>

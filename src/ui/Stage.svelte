@@ -150,6 +150,14 @@
     else run(lastSrc);
   }
 
+  export function savePng() {
+    download();
+  }
+
+  export function toggleFullscreen() {
+    void toggleFull();
+  }
+
   function download() {
     const url = rt?.snapshot();
     if (!url) return;

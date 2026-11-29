@@ -1,6 +1,7 @@
 import { createStore, del, get, keys, set } from "idb-keyval";
 import type { Sketch, SketchStore } from "../../sketches/model";
-import type { Progress } from "../../learning/progress";
+import type { Progress, ProgressMeta } from "../../learning/progress";
+import { computeStreak, dayKey } from "../../learning/journey";
 
 const sketchDB = typeof indexedDB !== "undefined" ? createStore("qanvas", "sketches") : null;
 const progressDB = typeof indexedDB !== "undefined" ? createStore("qanvas-progress", "progress") : null;
@@ -61,8 +62,19 @@ let progressCache: Progress | null = null;
 let progressLoad: Promise<Progress> | null = null;
 let progressWrites: Promise<unknown> = Promise.resolve();
 
+function cloneMeta(meta?: ProgressMeta): ProgressMeta | undefined {
+  if (!meta) return undefined;
+  return {
+    ...(meta.dailyDone ? { dailyDone: { ...meta.dailyDone } } : {}),
+    ...(meta.cleanSolves ? { cleanSolves: { ...meta.cleanSolves } } : {}),
+    ...(typeof meta.tweaks === "number" ? { tweaks: meta.tweaks } : {}),
+    ...(typeof meta.sketchesCreated === "number" ? { sketchesCreated: meta.sketchesCreated } : {}),
+    ...(typeof meta.bestStreak === "number" ? { bestStreak: meta.bestStreak } : {}),
+  };
+}
+
 function persistProgress(p: Progress) {
-  const snapshot = { done: { ...p.done }, code: { ...p.code } };
+  const snapshot: Progress = { done: { ...p.done }, code: { ...p.code }, ...(p.meta ? { meta: cloneMeta(p.meta) } : {}) };
   const write = progressWrites.catch(() => {}).then(() => progressDB ? set("progress", snapshot, progressDB) : undefined);
   progressWrites = write;
   return write;
@@ -77,9 +89,34 @@ export async function getProgress(): Promise<Progress> {
   return progressLoad;
 }
 
-export async function markDone(id: string) {
+export async function markDone(id: string, opts?: { clean?: boolean; daily?: boolean }) {
   const p = await getProgress();
   p.done[id] = Date.now();
+  p.meta = p.meta ?? {};
+  if (opts?.clean) {
+    p.meta.cleanSolves = p.meta.cleanSolves ?? {};
+    p.meta.cleanSolves[id] = true;
+  }
+  if (opts?.daily) {
+    p.meta.dailyDone = p.meta.dailyDone ?? {};
+    p.meta.dailyDone[dayKey()] = id;
+  }
+  const { streak } = computeStreak(p);
+  p.meta.bestStreak = Math.max(streak, p.meta.bestStreak ?? 0);
+  await persistProgress(p);
+}
+
+export async function recordTweak() {
+  const p = await getProgress();
+  p.meta = p.meta ?? {};
+  p.meta.tweaks = (p.meta.tweaks ?? 0) + 1;
+  await persistProgress(p);
+}
+
+export async function recordSketchCreated() {
+  const p = await getProgress();
+  p.meta = p.meta ?? {};
+  p.meta.sketchesCreated = (p.meta.sketchesCreated ?? 0) + 1;
   await persistProgress(p);
 }
 

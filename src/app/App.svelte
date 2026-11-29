@@ -10,6 +10,10 @@
   import { BookOpen, Gamepad, Monitor, Moon, Palette, Route, Sun, Target, Terminal, X } from "../ui/icons";
   import { NARROW_QUERY, PHONE_LANDSCAPE_QUERY } from "./layout/viewport";
   import { installKeyHaptics } from "../ui/haptics";
+  import { getProgress } from "../adapters/browser/persistence";
+  import { CHAPTERS, LESSONS } from "../content/lessons";
+  import { PROBLEMS } from "../content/dojo";
+  import { summarizeJourney } from "../learning/journey";
 
   const narrowMq = matchMedia(NARROW_QUERY);
   const landMq = matchMedia(PHONE_LANDSCAPE_QUERY);
@@ -37,8 +41,15 @@
 
   const tab = $derived(app.route.tab);
   let studioVisited = $state(false);
+  let dailyPending = $state(false);
   $effect(() => {
     if (tab === "sketch") studioVisited = true;
+  });
+  $effect(() => {
+    void app.journeyTick;
+    void getProgress().then((p) => {
+      dailyPending = !summarizeJourney(p, LESSONS, CHAPTERS, PROBLEMS).dailySolved;
+    });
   });
   const dock = $derived(mobile && !phoneLand);
   const consoleDocked = $derived(tab === "sketch" && !mobile && !phoneLand);
@@ -66,7 +77,10 @@
       <div class="keys">
         {#each TABS as t (t.id)}
           <button class:on={tab === t.id} style:--tint={t.tint} aria-current={tab === t.id ? "page" : undefined} onclick={() => app.goTab(t.id)} title={t.label}>
-            <span class="ico"><t.icon size={21} strokeWidth={2.2} /></span>
+            <span class="ico">
+              <t.icon size={21} strokeWidth={2.2} />
+              {#if t.id === "dojo" && dailyPending}<span class="pip" aria-hidden="true"></span>{/if}
+            </span>
             {#if !phoneLand}<span class="lbl">{t.label}</span>{/if}
           </button>
         {/each}
@@ -103,7 +117,10 @@
     <nav class="dock" aria-label="Main">
       {#each TABS as t (t.id)}
         <button class:on={tab === t.id} style:--tint={t.tint} aria-current={tab === t.id ? "page" : undefined} onclick={() => app.goTab(t.id)}>
-          <span class="ico"><t.icon size={22} strokeWidth={2.2} /></span>
+          <span class="ico">
+            <t.icon size={22} strokeWidth={2.2} />
+            {#if t.id === "dojo" && dailyPending}<span class="pip" aria-hidden="true"></span>{/if}
+          </span>
           <span class="lbl">{t.short}</span>
         </button>
       {/each}
@@ -197,12 +214,27 @@
     color: var(--text);
   }
   .ico {
+    position: relative;
     display: grid;
     place-items: center;
     width: 46px;
     height: 36px;
     border-radius: 12px;
     transition: background var(--dur), color var(--dur), transform 120ms var(--ease-spring), box-shadow var(--dur);
+  }
+  .pip {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--go);
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .on .pip {
+    background: var(--bg);
+    box-shadow: 0 0 0 2px var(--tint);
   }
   .rail button:not(.logo):active .ico,
   .dock button:active .ico {
