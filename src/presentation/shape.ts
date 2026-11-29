@@ -66,4 +66,38 @@ export const cellText = (t: number, x: unknown, p = 7): string => {
 export const atomText = (a: QAtom) => fmtAtom(a, 7);
 export const inlineText = (v: QValue) => inline(v, 7);
 
+/** Summarise an RGBA pixel buffer as a compact terminal array readout (shape, size, mean, variance, range). */
+export function summarizeImageArray(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  drawn?: Record<string, number>,
+): string {
+  const n = Math.max(1, Math.floor(rgba.length / 4));
+  let sr = 0, sg = 0, sb = 0, sl = 0;
+  let sr2 = 0, sg2 = 0, sb2 = 0, sl2 = 0;
+  let lo = 255, hi = 0;
+  for (let i = 0; i < n * 4; i += 4) {
+    const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    sr += r; sg += g; sb += b; sl += l;
+    sr2 += r * r; sg2 += g * g; sb2 += b * b; sl2 += l * l;
+    if (r < lo) lo = r; if (g < lo) lo = g; if (b < lo) lo = b;
+    if (r > hi) hi = r; if (g > hi) hi = g; if (b > hi) hi = b;
+  }
+  const mr = sr / n, mg = sg / n, mb = sb / n, ml = sl / n;
+  const vr = Math.max(0, sr2 / n - mr * mr);
+  const vg = Math.max(0, sg2 / n - mg * mg);
+  const vb = Math.max(0, sb2 / n - mb * mb);
+  const vl = Math.max(0, sl2 / n - ml * ml);
+  const kb = (rgba.length / 1024).toFixed(1);
+  const out = [`image[${height}×${width}×4 uint8 · ${kb} KB]`];
+  const shapes = drawn ? Object.entries(drawn).filter(([, c]) => c > 0).map(([k, c]) => `${k}: ${c}`) : [];
+  if (shapes.length) out.push(`  drawn | ${shapes.join(", ")}`);
+  out.push(`  mean  | r ${mr.toFixed(1)}  g ${mg.toFixed(1)}  b ${mb.toFixed(1)}  (luma ${ml.toFixed(1)})`);
+  out.push(`  var   | r ${vr.toFixed(0)}  g ${vg.toFixed(0)}  b ${vb.toFixed(0)}  (std ${Math.sqrt(vl).toFixed(1)})`);
+  out.push(`  range | ${lo}..${hi}`);
+  return out.join("\n");
+}
+
 export { items, count };

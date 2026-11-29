@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { computeStreak, dailyProblem, dayKey, summarizeJourney } from "../src/learning/journey";
 import { mutateCode, scan } from "../src/drawing/tweak";
+import { summarizeImageArray } from "../src/presentation/shape";
 import { Session } from "../src/q/index";
 import type { Progress } from "../src/learning/progress";
 
@@ -85,5 +86,22 @@ describe("explain trace operation labels", () => {
     expect(s.trace("(+) (1 2; 3 4)").steps.map((st) => st.op)).toEqual(["list", "flip"]);
     expect(s.trace("(+/) 2*til 5").steps.map((st) => st.op)).toEqual(["til", "multiply", "add over"]);
     expect(s.trace("1+2*3").steps.map((st) => st.op)).toEqual(["multiply", "add"]);
+  });
+});
+
+describe("summarizeImageArray", () => {
+  test("summarises RGBA pixel buffer with shape, size, drawn counts, mean, variance, and range", () => {
+    const rgba = new Uint8ClampedArray([
+      255, 0, 0, 255,
+      0, 255, 0, 255,
+      0, 0, 255, 255,
+      255, 255, 255, 255,
+    ]);
+    const text = summarizeImageArray(rgba, 2, 2, { circle: 1 });
+    expect(text).toContain("image[2×2×4 uint8");
+    expect(text).toContain("drawn | circle: 1");
+    expect(text).toContain("mean  | r 127.5  g 127.5  b 127.5");
+    expect(text).toContain("var   |");
+    expect(text).toContain("range | 0..255");
   });
 });
