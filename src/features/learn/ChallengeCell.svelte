@@ -93,7 +93,8 @@
   async function check() {
     checking = true;
     const visErr = await runSketch(code);
-    outcome = visErr ? { ok: false, runError: visErr, results: [] } : checkCode(code, checks, offscreenCtx());
+    const checked = checkCode(code, checks, offscreenCtx());
+    outcome = visErr ? { ok: false, runError: visErr, results: [], output: checked.output } : checked;
     shown = null;
     if (show && outcome.session) {
       const r = outcome.session.evaluate(show);
@@ -203,6 +204,13 @@
           {/each}
         </ul>
       {/if}
+    </div>
+  {/if}
+
+  {#if outcome?.output?.length}
+    <div class="answer">
+      <div class="label">Output</div>
+      <pre>{outcome.output.join("\n")}{#if outcome.output.length >= 80}{"\n"}… (truncated){/if}</pre>
     </div>
   {/if}
 
